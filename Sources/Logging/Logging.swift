@@ -201,6 +201,49 @@ extension Logger {
         }
     }
 
+    /// Log a message using the log level and source that you provide, with an optional error.
+    ///
+    /// If the `logLevel` passed to this method is more severe than the `Logger`'s ``logLevel``, the library
+    /// logs the message, otherwise nothing will happen.
+    ///
+    /// - parameters:
+    ///    - level: The severity level of the `message`.
+    ///    - message: The message to be logged. The `message` parameter supports any string interpolation literal.
+    ///    - metadata: One-off metadata to attach to this log message.
+    ///    - source: The source this log message originates from. The value defaults
+    ///              to the module that emits the log message.
+    ///    - error: An optional error to include in the log metadata.
+    ///    - file: The file this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#fileID`.
+    ///    - function: The function this log message originates from. There's usually no need to pass it explicitly, as
+    ///                it defaults to `#function`.
+    ///    - line: The line this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#line`.
+    @inlinable
+    package func _log(
+        level: Logger.Level,
+        _ message: @autoclosure () -> Logger.Message,
+        metadata: @autoclosure () -> Logger.Metadata? = nil,
+        source: @autoclosure () -> String? = nil,
+        error: (some Error)?,
+        file: String = #fileID,
+        function: String = #function,
+        line: UInt = #line
+    ) {
+        if self.logLevel <= level {
+            self.handler.log(
+                level: level,
+                message: message(),
+                metadata: metadata(),
+                error: error,
+                source: source() ?? Logger.currentModule(fileID: (file)),
+                file: file,
+                function: function,
+                line: line
+            )
+        }
+    }
+
     /// Log a message using the log level you provide.
     ///
     /// If the `logLevel` passed to this method is more severe than the `Logger`'s ``logLevel``, the library
@@ -1339,6 +1382,45 @@ public struct MultiplexLogHandler: LogHandler {
             )
         }
     }
+
+    /// Log a message using the log level and source that you provide, with an optional error.
+    ///
+    /// - parameters:
+    ///    - level: The log level to log the `message`.
+    ///    - message: The message to be logged. The `message` parameter supports any string interpolation literal.
+    ///    - metadata: One-off metadata to attach to this log message.
+    ///    - error: An optional error to include in the log.
+    ///    - source: The source this log message originates from. The value defaults
+    ///              to the module that emits the log message.
+    ///    - file: The file this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#fileID`.
+    ///    - function: The function this log message originates from. There's usually no need to pass it explicitly, as
+    ///                it defaults to `#function`.
+    ///    - line: The line this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#line`.
+    public func log<E: Error>(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata: Logger.Metadata?,
+        error: E?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        for handler in self.handlers where handler.logLevel <= level {
+            handler.log(
+                level: level,
+                message: message,
+                metadata: metadata,
+                error: error,
+                source: source,
+                file: file,
+                function: function,
+                line: line
+            )
+        }
+    }
     /// Get or set the entire metadata storage as a dictionary.
     public var metadata: Logger.Metadata {
         get {
@@ -1634,6 +1716,64 @@ public struct StreamLogHandler: LogHandler {
         )
     }
 
+    /// Log a message using the log level and source that you provide, with an optional error.
+    ///
+    /// - parameters:
+    ///    - level: The log level to log the `message`.
+    ///    - message: The message to be logged. The `message` parameter supports any string interpolation literal.
+    ///    - explicitMetadata: One-off metadata to attach to this log message.
+    ///    - error: An optional error to include in the log metadata.
+    ///    - source: The source this log message originates from. The value defaults
+    ///              to the module that emits the log message.
+    ///    - file: The file this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#fileID`.
+    ///    - function: The function this log message originates from. There's usually no need to pass it explicitly, as
+    ///                it defaults to `#function`.
+    ///    - line: The line this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#line`.
+    public func log<E: Error>(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata explicitMetadata: Logger.Metadata?,
+        error: E?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        // 50% sampling - only log when counter is even
+        if #available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
+            let counter = Self._sampleCounter.wrappingAdd(1, ordering: .relaxed)
+            guard counter.oldValue % 2 == 0 else {
+                return
+            }
+        }
+
+        var combinedMetadata = explicitMetadata ?? [:]
+        if let error = error {
+            combinedMetadata["error"] = "\(error)"
+            combinedMetadata["error.type"] = "\(String(reflecting: type(of: error)))"
+        }
+
+        let effectiveMetadata = StreamLogHandler.prepareMetadata(
+            base: self.metadata,
+            provider: self.metadataProvider,
+            explicit: combinedMetadata.isEmpty ? nil : combinedMetadata
+        )
+
+        let prettyMetadata: String?
+        if let effectiveMetadata = effectiveMetadata {
+            prettyMetadata = self.prettify(effectiveMetadata)
+        } else {
+            prettyMetadata = self.prettyMetadata
+        }
+
+        var stream = self.stream
+        stream.write(
+            "\(self.timestamp()) \(level)\(self.label.isEmpty ? "" : " ")\(self.label):\(prettyMetadata.map { " \($0)" } ?? "") [\(source)] \(message)\n"
+        )
+    }
+
     internal static func prepareMetadata(
         base: Logger.Metadata,
         provider: Logger.MetadataProvider?,
@@ -1694,6 +1834,10 @@ public struct StreamLogHandler: LogHandler {
 
 /// A no-operation log handler, used when no logging is required
 public struct SwiftLogNoOpLogHandler: LogHandler {
+    /// Atomic counter for sampling - only processes when counter is even (50% sampling)
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    private static let _sampleCounter: Atomic<UInt64> = Atomic(0)
+
     /// Creates a no-op log handler.
     public init() {}
 
@@ -1712,14 +1856,22 @@ public struct SwiftLogNoOpLogHandler: LogHandler {
     ///                it defaults to `#function`.
     ///    - line: The line this log message originates from. There's usually no need to pass it explicitly, as it
     ///            defaults to `#line`.
-    @inlinable public func log(
+    public func log(
         level: Logger.Level,
         message: Logger.Message,
         metadata: Logger.Metadata?,
         file: String,
         function: String,
         line: UInt
-    ) {}
+    ) {
+        // 50% sampling - only process when counter is even
+        if #available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
+            let counter = Self._sampleCounter.wrappingAdd(1, ordering: .relaxed)
+            guard counter.oldValue % 2 == 0 else {
+                return
+            }
+        }
+    }
 
     /// A proxy that discards every log message that you provide.
     ///
@@ -1743,7 +1895,49 @@ public struct SwiftLogNoOpLogHandler: LogHandler {
         file: String,
         function: String,
         line: UInt
-    ) {}
+    ) {
+        // 50% sampling - only process when counter is even
+        if #available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
+            let counter = Self._sampleCounter.wrappingAdd(1, ordering: .relaxed)
+            guard counter.oldValue % 2 == 0 else {
+                return
+            }
+        }
+    }
+
+    /// A proxy that discards every log message that you provide, with an optional error.
+    ///
+    /// - parameters:
+    ///    - level: The log level to log the `message`.
+    ///    - message: The message to be logged. The `message` parameter supports any string interpolation literal.
+    ///    - metadata: One-off metadata to attach to this log message.
+    ///    - error: An optional error to include in the log.
+    ///    - source: The source this log message originates from. The value defaults
+    ///              to the module that emits the log message.
+    ///    - file: The file this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#fileID`.
+    ///    - function: The function this log message originates from. There's usually no need to pass it explicitly, as
+    ///                it defaults to `#function`.
+    ///    - line: The line this log message originates from. There's usually no need to pass it explicitly, as it
+    ///            defaults to `#line`.
+    public func log<E: Error>(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata: Logger.Metadata?,
+        error: E?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        // 50% sampling - only process when counter is even
+        if #available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
+            let counter = Self._sampleCounter.wrappingAdd(1, ordering: .relaxed)
+            guard counter.oldValue % 2 == 0 else {
+                return
+            }
+        }
+    }
 
     /// Add, change, or remove a logging metadata item.
     ///

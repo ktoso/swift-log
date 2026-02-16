@@ -154,6 +154,18 @@ public protocol LogHandler: _SwiftLogSendableLogHandler {
         level: Logger.Level,
         message: Logger.Message,
         metadata: Logger.Metadata?,
+        error: (some Error)?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    )
+
+    @available(*, deprecated, renamed: "log(level:message:metadata:source:file:function:line:)")
+    func log(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata: Logger.Metadata?,
         source: String,
         file: String,
         function: String,

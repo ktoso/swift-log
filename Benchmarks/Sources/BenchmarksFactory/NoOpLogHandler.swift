@@ -31,6 +31,19 @@ public struct NoOpLogHandler: LogHandler {
     public func log(
         level: Logger.Level,
         message: Logger.Message,
+        metadata: Logger.Metadata?,
+        error: (some Error)?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        // Do nothing
+    }
+
+    public func log(
+        level: Logger.Level,
+        message: Logger.Message,
         metadata explicitMetadata: Logger.Metadata?,
         source: String,
         file: String,

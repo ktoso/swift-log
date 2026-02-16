@@ -111,6 +111,31 @@ public struct InMemoryLogHandler: LogHandler {
         self.logStore.append(level: level, message: message, metadata: mergedMetadata)
     }
 
+    public func log<E: Error>(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata: Logger.Metadata?,
+        error: E?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        // Start with the metadata provider..
+        var mergedMetadata: Logger.Metadata = self.metadataProvider?.get() ?? [:]
+        // ..merge in self.metadata, overwriting existing keys
+        mergedMetadata = mergedMetadata.merging(self.metadata) { $1 }
+        // ..merge in metadata from this log call, overwriting existing keys
+        mergedMetadata = mergedMetadata.merging(metadata ?? [:]) { $1 }
+        // ..add error metadata if present
+        if let error = error {
+            mergedMetadata["error"] = "\(error)"
+            mergedMetadata["error.type"] = "\(String(reflecting: type(of: error)))"
+        }
+
+        self.logStore.append(level: level, message: message, metadata: mergedMetadata)
+    }
+
     public subscript(metadataKey key: String) -> Logger.Metadata.Value? {
         get {
             self.metadata[key]

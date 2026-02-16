@@ -9,7 +9,8 @@ let package = Package(
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "ErrorTypeBenchmark", targets: ["ErrorTypeBenchmark"])
+        .executable(name: "ErrorTypeBenchmark", targets: ["ErrorTypeBenchmark"]),
+        .executable(name: "ErrorPassTypeBenchmark", targets: ["ErrorPassTypeBenchmark"])
     ],
     dependencies: [
         // swift-log
@@ -29,6 +30,18 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log"),
             ],
             path: "Benchmarks/ErrorTypeBenchmarks",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "package-benchmark")
+            ]
+        ),
+        .executableTarget(
+            name: "ErrorPassTypeBenchmark",
+            dependencies: [
+                .product(name: "BenchmarksFactory", package: "Benchmarks"),
+                .product(name: "Benchmark", package: "package-benchmark"),
+                .product(name: "Logging", package: "swift-log"),
+            ],
+            path: "Benchmarks/ErrorPassTypeBenchmarks",
             plugins: [
                 .plugin(name: "BenchmarkPlugin", package: "package-benchmark")
             ]
