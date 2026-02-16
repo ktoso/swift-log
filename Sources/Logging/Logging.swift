@@ -28,6 +28,8 @@ import WASILibc
 #error("Unsupported runtime")
 #endif
 
+import Synchronization
+
 /// A Logger emits log messages using methods that correspond to a log level.
 ///
 /// `Logger` is a value type with respect to the ``Logger/Level`` and the ``Metadata`` (as well as the immutable `label`
@@ -1504,6 +1506,10 @@ internal struct StdioOutputStream: TextOutputStream, @unchecked Sendable {
 public struct StreamLogHandler: LogHandler {
     internal typealias _SendableTextOutputStream = TextOutputStream & Sendable
 
+    /// Atomic counter for sampling - only logs when counter is even (50% sampling)
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    private static let _sampleCounter: Atomic<UInt64> = Atomic(0)
+
     /// Creates a stream log handler that directs its output to STDOUT.
     public static func standardOutput(label: String) -> StreamLogHandler {
         StreamLogHandler(
@@ -1601,6 +1607,14 @@ public struct StreamLogHandler: LogHandler {
         function: String,
         line: UInt
     ) {
+        // 50% sampling - only log when counter is even
+        if #available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *) {
+            let counter = Self._sampleCounter.wrappingAdd(1, ordering: .relaxed)
+            guard counter.oldValue % 2 == 0 else {
+                return
+            }
+        }
+
         let effectiveMetadata = StreamLogHandler.prepareMetadata(
             base: self.metadata,
             provider: self.metadataProvider,
