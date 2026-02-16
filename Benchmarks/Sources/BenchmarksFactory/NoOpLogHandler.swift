@@ -14,21 +14,21 @@
 
 import Logging
 
-struct NoOpLogHandler: LogHandler {
+public struct NoOpLogHandler: LogHandler {
     let label: String
     public var metadataProvider: Logger.MetadataProvider?
 
-    init(label: String, metadataProvider: Logger.MetadataProvider?) {
+    public init(label: String, metadataProvider: Logger.MetadataProvider?) {
         self.label = label
         self.metadataProvider = metadataProvider
     }
 
-    init(label: String) {
+    public init(label: String) {
         self.label = label
         self.metadataProvider = LoggingSystem.metadataProvider
     }
 
-    func log(
+    public func log(
         level: Logger.Level,
         message: Logger.Message,
         metadata explicitMetadata: Logger.Metadata?,
@@ -41,7 +41,7 @@ struct NoOpLogHandler: LogHandler {
     }
 
     private var _logLevel: Logger.Level?
-    var logLevel: Logger.Level {
+    public var logLevel: Logger.Level {
         get {
             self._logLevel ?? .debug
         }
@@ -67,7 +67,7 @@ struct NoOpLogHandler: LogHandler {
     }
 
     // TODO: would be nice to delegate to local copy of logger but StdoutLogger is a reference type. why?
-    subscript(metadataKey metadataKey: Logger.Metadata.Key) -> Logger.Metadata.Value? {
+    public subscript(metadataKey metadataKey: Logger.Metadata.Key) -> Logger.Metadata.Value? {
         get {
             self._metadata[metadataKey]
         }
